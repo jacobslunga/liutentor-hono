@@ -82,6 +82,18 @@ describe("chat model routing", () => {
     });
   });
 
+  it("routes the React ChatGPT key by effort and logs the resolved model", () => {
+    for (const [effort, modelId] of [
+      ["low", "gpt-6-luna"],
+      ["medium", "gpt-6.1-terra"],
+      ["high", "gpt-6.1-terra"],
+    ] as const) {
+      const config = getModelConfig("gpt-6-luna", effort);
+      expect(config).toMatchObject({ provider: "openai", modelId, effort });
+      expect(getModelLogId(config)).toBe(`${modelId}:${effort}`);
+    }
+  });
+
   it("only requires sign-in for high effort", () => {
     for (const id of CHAT_MODEL_IDS) {
       expect(getModelConfig(id, "low").requiresAuth).toBeUndefined();
@@ -301,7 +313,7 @@ describe("OpenAI chat streaming", () => {
     for await (const event of streamOpenAIResponse(
       "Systemprompt",
       [{ role: "user", content: "Fråga" }],
-      LUNA_CHAT_MODEL_ID,
+      getModelConfig(LUNA_CHAT_MODEL_ID, "high").modelId,
       [],
       [],
       "Fråga",
@@ -317,7 +329,7 @@ describe("OpenAI chat streaming", () => {
     expect(chunks).toEqual(["Hej", " världen"]);
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: LUNA_CHAT_MODEL_ID,
+        model: "gpt-6.1-terra",
         instructions: "Systemprompt",
         reasoning: { effort: "high" },
         store: false,

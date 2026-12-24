@@ -216,10 +216,14 @@ export async function deleteCourse(course: StudyCourse): Promise<void> {
     await openai.vectorStores.delete(course.vector_store_id).catch(() => {});
   }
 
-  const { data: chats } = await supabase
+  const { data: chats, error: chatsError } = await supabase
     .from("conversations")
     .select("id")
-    .eq("course_id", course.id);
+    .eq("course_id", course.id)
+    .eq("user_id", course.user_id);
+  if (chatsError) {
+    throw new HTTPException(500, { message: chatsError.message });
+  }
   const chatIds = (chats ?? []).map((c) => c.id);
   if (chatIds.length) {
     const { error } = await supabase
@@ -229,10 +233,22 @@ export async function deleteCourse(course: StudyCourse): Promise<void> {
     if (error) throw new HTTPException(500, { message: error.message });
   }
 
+  // Remove conversations explicitly rather than relying on the deployed
+  // database having the course foreign key configured with ON DELETE CASCADE.
+  const { error: conversationsError } = await supabase
+    .from("conversations")
+    .delete()
+    .eq("course_id", course.id)
+    .eq("user_id", course.user_id);
+  if (conversationsError) {
+    throw new HTTPException(500, { message: conversationsError.message });
+  }
+
   const { error } = await supabase
     .from("study_courses")
     .delete()
-    .eq("id", course.id);
+    .eq("id", course.id)
+    .eq("user_id", course.user_id);
   if (error) throw new HTTPException(500, { message: error.message });
 }
 

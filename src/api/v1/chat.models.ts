@@ -11,7 +11,9 @@ export interface ModelConfig {
   supportsWebSearch?: boolean;
 }
 
+// React sends Luna as the ChatGPT selection key for every effort.
 export const LUNA_CHAT_MODEL_ID = "gpt-6-luna";
+const TERRA_CHAT_MODEL_ID = "gpt-6.1-terra";
 export const HAIKU_CHAT_MODEL_ID = "claude-haiku-5-5";
 export const GEMINI_CHAT_MODEL_ID = "gemini-3.5-flash-lite";
 // Accept the model ID sent by existing frontend deployments.
@@ -38,10 +40,15 @@ export function getModelConfig(
 ): ModelConfig {
   const provider = MODEL_PROVIDERS[modelId];
   if (!provider) throw new Error("Unsupported chat model");
+  let resolvedModelId: string = modelId;
+  if (modelId === LUNA_CHAT_MODEL_ID && effort !== "low") {
+    resolvedModelId = TERRA_CHAT_MODEL_ID;
+  } else if (modelId === LEGACY_GEMINI_CHAT_MODEL_ID) {
+    resolvedModelId = GEMINI_CHAT_MODEL_ID;
+  }
   return {
     provider,
-    modelId:
-      modelId === LEGACY_GEMINI_CHAT_MODEL_ID ? GEMINI_CHAT_MODEL_ID : modelId,
+    modelId: resolvedModelId,
     effort,
     // Only the deepest reasoning level is reserved for signed-in users.
     ...(effort === "high" ? { requiresAuth: true } : {}),

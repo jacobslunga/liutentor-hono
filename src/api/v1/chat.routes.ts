@@ -51,7 +51,7 @@ function resolveModel(
   modelId: ChatModelId,
   effort: ReasoningEffort,
   userId: string | null,
-  // Course material lives in an OpenAI vector store that only Luna can search.
+  // Course material requires OpenAI file search.
   needsFileSearch = false,
 ) {
   const modelConfig = getModelConfig(
