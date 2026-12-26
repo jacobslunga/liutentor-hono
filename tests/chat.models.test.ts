@@ -41,7 +41,7 @@ describe("chat progress", () => {
         value: {
           type: "status",
           step: "generating",
-          message: "Förbereder svaret",
+          message: "Tänker…",
         },
       });
       await stream.return();
@@ -300,6 +300,62 @@ describe("OpenAI chat streaming", () => {
     expect(content).toEndWith("Student's question: Why is this true?");
   });
 
+  it("keeps a partial quote, neighboring text and an earlier PDF reference across providers", () => {
+    const payload = {
+      modelId: LUNA_CHAT_MODEL_ID,
+      selectionContext: "måste ingå",
+      messages: [
+        {
+          role: "user",
+          content: "Förklara detta",
+          selectionContext: "Facit, sida 4\nBaslösning",
+        },
+        { role: "assistant", content: "En sådan båge måste ingå i basen." },
+        {
+          role: "user",
+          content: "Varför?",
+          surrounding: JSON.stringify({
+            before: "En sådan båge",
+            after: "i basen.",
+          }),
+        },
+      ],
+    };
+    const learn = learnMessageSchema.parse(payload);
+    const exam = chatMessageSchema.parse({
+      ...payload,
+      examUrl: "https://example.com/exam.pdf",
+      courseCode: "TATA41",
+    });
+    expect(exam.messages).toEqual(learn.messages);
+    const request = {
+      messages: learn.messages,
+      pdfs: [],
+      userAttachments: [],
+      lastMsgText: "Varför?",
+      selectionContext: learn.selectionContext,
+    };
+    for (const turns of [
+      buildOpenAIInput(
+        request.messages,
+        [],
+        [],
+        request.lastMsgText,
+        request.selectionContext,
+      ),
+      buildAnthropicMessages(request),
+      buildGeminiContents(request),
+    ]) {
+      expect(JSON.stringify(turns[0])).toContain("Facit, sida 4");
+      const last = JSON.stringify(turns.at(-1));
+      expect(last).toContain("måste ingå");
+      expect(last).toContain("En sådan båge");
+      expect(last).toContain("i basen.");
+      expect(last).toContain("Student's question: Varför?");
+      expect(last).not.toContain("Facit, sida 4");
+    }
+  });
+
   it("passes the selected effort and streams text deltas", async () => {
     const create = mock(async (_request: any) =>
       (async function* () {
@@ -331,7 +387,7 @@ describe("OpenAI chat streaming", () => {
       expect.objectContaining({
         model: "gpt-6.1-terra",
         instructions: "Systemprompt",
-        reasoning: { effort: "high" },
+        reasoning: { effort: "high", summary: "auto" },
         store: false,
         stream: true,
       }),
@@ -344,6 +400,14 @@ describe("OpenAI chat streaming", () => {
   it("searches course material and cites files", async () => {
     const create = mock(async (_request: any) =>
       (async function* () {
+        yield {
+          type: "response.reasoning_summary_text.delta",
+          delta: "**Läser",
+        };
+        yield {
+          type: "response.reasoning_summary_text.delta",
+          delta: " frågan**",
+        };
         yield { type: "response.file_search_call.searching" };
         yield { type: "response.file_search_call.completed" };
         yield {
@@ -390,6 +454,8 @@ describe("OpenAI chat streaming", () => {
       { type: "file_search", vector_store_ids: ["vs_123"], max_num_results: 8 },
     ]);
     expect(events).toEqual([
+      { type: "status", step: "generating", message: "Läser" },
+      { type: "status", step: "generating", message: "Läser frågan" },
       { type: "status", step: "searching", message: "Söker i kursmaterialet" },
       { type: "status", step: "search_done", message: "Läser material" },
       { type: "text", delta: "Svar" },

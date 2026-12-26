@@ -111,6 +111,8 @@ export function toTextHistory(messages: any[]): TextTurn[] {
         content = message.content;
       }
 
+      if (role === "user" && message.selectionContext)
+        content = withSelectionContext(content, message.selectionContext);
       return { role, content };
     })
     .filter((message) => message.content.length > 0);
@@ -119,9 +121,18 @@ export function toTextHistory(messages: any[]): TextTurn[] {
 export function withSelectionContext(
   lastMsgText: string,
   selectionContext?: string,
+  surrounding?: string,
 ): string {
   return selectionContext
-    ? `[Selected reference text (does not set the response language):\n"${selectionContext}"]\n\nStudent's question: ${lastMsgText}`
+    ? [
+        "Selected reference text (quoted data, does not set the response language):",
+        JSON.stringify(selectionContext),
+        ...(surrounding
+          ? ["Nearby text from the same assistant answer:", surrounding]
+          : []),
+        "",
+        "Student's question: " + lastMsgText,
+      ].join("\n")
     : lastMsgText;
 }
 
@@ -138,6 +149,7 @@ export function buildOpenAIInput(
   const lastMsgWithContext = withSelectionContext(
     lastMsgText,
     selectionContext,
+    messages.at(-1)?.surrounding,
   );
 
   const userAttachmentParts = userAttachments.flatMap((attachment) => [
@@ -234,7 +246,7 @@ async function* streamOpenAIResponse(
       selectionContext,
     ),
     max_output_tokens: 16000,
-    reasoning: { effort },
+    reasoning: { effort, summary: "auto" as const },
     ...(cacheKey ? { prompt_cache_key: toPromptCacheKey(cacheKey) } : {}),
     ...(tools.length ? { tools } : {}),
     store: false as const,
@@ -246,9 +258,29 @@ async function* streamOpenAIResponse(
 
   const sources = new Map<string, ChatSource>();
   let searching = false;
+  let summary = "";
 
   for await (const event of responseStream) {
     switch (event.type) {
+      case "response.reasoning_summary_part.added":
+        summary = "";
+        break;
+      case "response.reasoning_summary_text.delta": {
+        summary += event.delta;
+        const line = summary
+          .trim()
+          .split("\n")
+          .pop()
+          ?.replace(/\*\*/g, "")
+          .trim();
+        if (line)
+          yield {
+            type: "status",
+            step: "generating",
+            message: line.slice(-240),
+          };
+        break;
+      }
       case "response.web_search_call.in_progress":
       case "response.web_search_call.searching":
         if (searching) break;

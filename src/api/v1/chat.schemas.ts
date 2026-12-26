@@ -6,6 +6,8 @@ const messagesSchema = z
   .array(
     z.object({
       role: z.enum(["user", "assistant", "system"]),
+      selectionContext: z.string().max(4000).optional(),
+      surrounding: z.string().max(24000).optional(),
       content: z.union([
         z.string(),
         z.array(

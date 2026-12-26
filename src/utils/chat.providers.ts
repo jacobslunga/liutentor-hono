@@ -49,7 +49,7 @@ export async function* streamChatModel(
   request: ChatModelRequest,
 ): AsyncGenerator<ChatStreamEvent> {
   request.tools?.signal?.throwIfAborted();
-  yield { type: "status", step: "generating", message: "Förbereder svaret" };
+  yield { type: "status", step: "generating", message: "Tänker…" };
   switch (provider) {
     case "anthropic":
       yield* streamAnthropicResponse(request);
@@ -120,7 +120,11 @@ export function buildAnthropicMessages({
       ...attachmentBlocks,
       {
         type: "text",
-        text: withSelectionContext(lastMsgText, selectionContext),
+        text: withSelectionContext(
+          lastMsgText,
+          selectionContext,
+          messages.at(-1)?.surrounding,
+        ),
       },
     ],
   };
@@ -271,7 +275,13 @@ export function buildGeminiContents({
       { text: getUserAttachmentLabelText(attachment.filename) },
       { inlineData: { mimeType: attachment.mediaType, data: attachment.data } },
     ]),
-    { text: withSelectionContext(lastMsgText, selectionContext) },
+    {
+      text: withSelectionContext(
+        lastMsgText,
+        selectionContext,
+        messages.at(-1)?.surrounding,
+      ),
+    },
   ];
 
   return [
