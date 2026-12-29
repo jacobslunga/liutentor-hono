@@ -15,7 +15,8 @@ export interface ModelConfig {
 export const LUNA_CHAT_MODEL_ID = "gpt-6-luna";
 const TERRA_CHAT_MODEL_ID = "gpt-6.1-terra";
 export const HAIKU_CHAT_MODEL_ID = "claude-haiku-5-5";
-export const GEMINI_CHAT_MODEL_ID = "gemini-3.5-flash-lite";
+export const GEMINI_CHAT_MODEL_ID = "gemini-3.8-flash";
+const GEMINI_HIGH_CHAT_MODEL_ID = "gemini-4-hydrogen";
 // Accept the model ID sent by existing frontend deployments.
 const LEGACY_GEMINI_CHAT_MODEL_ID = "gemini-3.1-flash-lite";
 
@@ -40,11 +41,13 @@ export function getModelConfig(
 ): ModelConfig {
   const provider = MODEL_PROVIDERS[modelId];
   if (!provider) throw new Error("Unsupported chat model");
-  let resolvedModelId: string = modelId;
+  const baseModelId =
+    modelId === LEGACY_GEMINI_CHAT_MODEL_ID ? GEMINI_CHAT_MODEL_ID : modelId;
+  let resolvedModelId: string = baseModelId;
   if (modelId === LUNA_CHAT_MODEL_ID && effort !== "low") {
     resolvedModelId = TERRA_CHAT_MODEL_ID;
-  } else if (modelId === LEGACY_GEMINI_CHAT_MODEL_ID) {
-    resolvedModelId = GEMINI_CHAT_MODEL_ID;
+  } else if (baseModelId === GEMINI_CHAT_MODEL_ID && effort === "high") {
+    resolvedModelId = GEMINI_HIGH_CHAT_MODEL_ID;
   }
   return {
     provider,

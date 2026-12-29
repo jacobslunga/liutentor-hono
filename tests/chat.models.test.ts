@@ -76,10 +76,29 @@ describe("chat model routing", () => {
       provider: "openai",
       effort: "low",
     });
+    for (const effort of ["low", "medium"] as const) {
+      expect(getModelConfig(GEMINI_CHAT_MODEL_ID, effort)).toMatchObject({
+        provider: "google",
+        modelId: "gemini-3.8-flash",
+        effort,
+      });
+    }
     expect(getModelConfig(GEMINI_CHAT_MODEL_ID, "high")).toMatchObject({
       provider: "google",
+      modelId: "gemini-4-hydrogen",
       effort: "high",
     });
+  });
+
+  it("maps the legacy Gemini key to 3.8 Flash and still uses 4 Hydrogen at high effort", () => {
+    for (const effort of ["low", "medium", "high"] as const) {
+      expect(getModelConfig("gemini-3.1-flash-lite", effort)).toMatchObject({
+        provider: "google",
+        modelId:
+          effort === "high" ? "gemini-4-hydrogen" : "gemini-3.8-flash",
+        effort,
+      });
+    }
   });
 
   it("routes the React ChatGPT key by effort and logs the resolved model", () => {
