@@ -295,3 +295,35 @@ describe("course exam evidence", () => {
     expect(events.some((event) => event.type === "text")).toBe(true);
   });
 });
+
+it("limits Learn before cache lookup, keeping newest distinct dated PDFs", async () => {
+  const exams = Array.from({ length: 65 }, (_, i) => ({
+    ...exam(i + 1),
+    exam_date: String(1960 + i) + "-01-01",
+  }));
+  const lookedUp: number[] = [];
+  const context = await loadCourseExamContext(
+    "TATA41",
+    {
+      list: async () => [
+        { ...exam(99), exam_date: null },
+        ...exams,
+        { ...exams[64], id: 100 },
+      ],
+      cached: async (selected) => {
+        lookedUp.push(...selected.map((e) => e.id));
+        return selected.map((exam) => ({ exam, analysis }));
+      },
+      analyse: async () => {
+        throw Error("unexpected extraction");
+      },
+    },
+    signal(),
+    undefined,
+    4,
+    10,
+  );
+  expect(lookedUp).toEqual([65, 64, 63, 62, 61, 60, 59, 58, 57, 56]);
+  expect(context.total).toBe(10);
+  expect(courseExamPrompt(context).prompt).toContain("10 of 10 most recent");
+});

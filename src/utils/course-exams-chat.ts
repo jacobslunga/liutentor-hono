@@ -51,17 +51,18 @@ export function courseExamRepository(
   analysisTimeoutMs = 30_000,
 ): CourseExamRepository {
   return {
-    async list(courseCode, signal) {
+    async list(courseCode, signal, latest) {
+      const pageSize = latest ?? PAGE_SIZE;
       const exams: CourseExam[] = [];
-      for (let offset = 0; ; offset += PAGE_SIZE) {
+      for (let offset = 0; ; offset += pageSize) {
         const { data, error } = await supabase
           .from("exams")
           .select("id, course_code, exam_date, exam_name, pdf_url")
           .eq("course_code", courseCode)
           .eq("university", "LIU")
-          .order("exam_date", { ascending: false })
+          .order("exam_date", { ascending: false, nullsFirst: false })
           .order("id")
-          .range(offset, offset + PAGE_SIZE - 1)
+          .range(offset, offset + pageSize - 1)
           .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
         if (error)
           throw new Error("Could not list course exams", { cause: error });
@@ -71,7 +72,11 @@ export function courseExamRepository(
               typeof exam.pdf_url === "string" && exam.pdf_url.length > 0,
           ),
         );
-        if ((data?.length ?? 0) < PAGE_SIZE) return exams;
+        if (
+          (data?.length ?? 0) < pageSize ||
+          (latest && new Set(exams.map((exam) => exam.pdf_url)).size >= latest)
+        )
+          return exams;
       }
     },
     async cached(exams, signal) {
@@ -208,6 +213,7 @@ export async function* streamExamChat(
   request: ChatModelRequest,
   options: {
     enabled: boolean;
+    latest?: number;
     courseCode: string;
     logFields: Record<string, unknown>;
     repository?: CourseExamRepository;
@@ -231,6 +237,8 @@ export async function* streamExamChat(
     (message) => {
       progress = message;
     },
+    undefined,
+    options.latest,
   );
   let context: Awaited<typeof work>;
   try {

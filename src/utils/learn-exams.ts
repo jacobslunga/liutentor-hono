@@ -33,3 +33,12 @@ export function learnExamTarget(
         : null;
   return { code: [...codes][0] ?? fallback };
 }
+
+const MAX_LEARN_EXAMS = 10;
+
+export function learnExamLimit(text: string) {
+  const match = text.match(
+    /\b(?:senaste|nyaste|latest|last|most recent)\s+([1-9]\d*)\s+(?:tent|exam)/i,
+  );
+  return match ? Math.min(Number(match[1]), MAX_LEARN_EXAMS) : MAX_LEARN_EXAMS;
+}

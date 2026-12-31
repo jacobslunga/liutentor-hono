@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { learnExamTarget } from "../src/utils/learn-exams";
+import { learnExamLimit, learnExamTarget } from "../src/utils/learn-exams";
 
 test("Learn resolves exam requests per message", () => {
   const target = (text: string) =>
@@ -24,4 +24,11 @@ test("a bare code can clarify the previous exam request", () => {
   expect(
     learnExamTarget("TATA41", undefined, [], "Visa kursplanen"),
   ).toBeNull();
+});
+
+test("Learn caps the sample and respects smaller requests", () => {
+  expect(learnExamLimit("kolla på alla tentor")).toBe(10);
+  expect(learnExamLimit("kolla på de senaste 10 tentorn")).toBe(10);
+  expect(learnExamLimit("de senaste 65 tentorna")).toBe(10);
+  expect(learnExamLimit("senaste 3 tentorna")).toBe(3);
 });

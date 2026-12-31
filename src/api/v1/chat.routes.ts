@@ -19,7 +19,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { PdfData } from "~/utils/chat.utils";
-import { learnExamTarget } from "~/utils/learn-exams";
+import { learnExamLimit, learnExamTarget } from "~/utils/learn-exams";
 import { streamExamChat } from "~/utils/course-exams-chat";
 import {
   LUNA_CHAT_MODEL_ID,
@@ -381,7 +381,12 @@ chat.post(
           tools: { webSearch, vectorStoreId, signal: learnTurn.signal },
           effort,
         },
-        { enabled: !!exams?.code, courseCode: exams?.code ?? "", logFields },
+        {
+          enabled: !!exams?.code,
+          latest: learnExamLimit(lastMsgText),
+          courseCode: exams?.code ?? "",
+          logFields,
+        },
       ),
       identity,
       turn: learnTurn,
