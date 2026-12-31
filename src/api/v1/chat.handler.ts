@@ -166,6 +166,7 @@ export const turnOwner = ({
   userId ?? `anon:${anonymousUserId}`;
 
 export interface StreamChatOptions {
+  onSuccess?: () => Promise<void>;
   responseStream: AsyncGenerator<ChatStreamEvent>;
   turn: ChatTurn;
   identity: ChatIdentity;
@@ -287,6 +288,10 @@ export function streamChatResponse(c: Context, opts: StreamChatOptions) {
       }
 
       if (wantsEvents) await sendEvent("done", {});
+      if (fullResponse.trim() && !turn.signal.aborted)
+        void opts
+          .onSuccess?.()
+          .catch(() => console.warn("Learn memory save failed"));
     } catch (error: any) {
       if (turn.signal.aborted) {
         saveStopped();

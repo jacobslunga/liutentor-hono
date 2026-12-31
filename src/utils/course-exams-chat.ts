@@ -202,7 +202,7 @@ export function courseExamRepository(
   };
 }
 
-/** The opt-in is enforced here; ordinary turns never query exams or invoke extraction. */
+/** The caller enables analysis per turn; ordinary turns never query exams or invoke extraction. */
 export async function* streamExamChat(
   provider: Provider,
   request: ChatModelRequest,
@@ -286,7 +286,7 @@ export async function* streamExamChat(
       ...request,
       systemPrompt:
         request.systemPrompt +
-        "\nThe student requested course-wide exam analysis, but exam retrieval failed. Clearly say this is unavailable. Do not invent course-wide trends or frequencies; only the selected exam is available.",
+        "\nThe student requested course-wide exam analysis, but exam retrieval failed. Clearly say this is unavailable. Do not invent course-wide trends or frequencies; use only material actually provided.",
     };
   }
   yield {

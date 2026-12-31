@@ -1,3 +1,4 @@
+import { prepareLearnMemory } from "~/utils/learn-memory";
 import {
   LEARN_SYSTEM_PROMPT,
   LEARN_WEB_SEARCH_PROMPT,
@@ -18,7 +19,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { PdfData } from "~/utils/chat.utils";
-import { streamChatModel } from "~/utils/chat.providers";
+import { learnExamTarget } from "~/utils/learn-exams";
 import { streamExamChat } from "~/utils/course-exams-chat";
 import {
   LUNA_CHAT_MODEL_ID,
@@ -274,14 +275,25 @@ chat.post(
       !!vectorStoreId,
     );
     const { provider, modelId: resolvedModelId, effort } = modelConfig;
-    const webSearch =
-      (!!requestedWebSearch || courses.length > 0) &&
-      !!modelConfig.supportsWebSearch;
-
-    const courseCode = courses.map((course) => course.code).join(",");
     const lastMsgText = extractTextContent(
       messages[messages.length - 1]?.content,
     );
+    const previousQuestion = messages
+      .slice(0, -1)
+      .reverse()
+      .find((message) => message.role === "user");
+    const exams = learnExamTarget(
+      lastMsgText,
+      studyCourse?.name,
+      courses,
+      extractTextContent(previousQuestion?.content),
+    );
+    const webSearch =
+      !exams &&
+      (!!requestedWebSearch || courses.length > 0) &&
+      !!modelConfig.supportsWebSearch;
+    const courseCode =
+      exams?.code ?? courses.map((course) => course.code).join(",");
 
     logToDBAsync({
       user_id: userId,
@@ -312,43 +324,72 @@ chat.post(
       ["User", userId ?? `anon:${anonymousUserId}`],
     ]);
 
+    const memory =
+      userId &&
+      conversationId &&
+      !selectionContext &&
+      !userAttachments.length &&
+      !webSearch &&
+      !exams &&
+      messages.at(-1)?.role === "user"
+        ? await prepareLearnMemory(
+            userId,
+            conversationId,
+            courseId ?? null,
+            lastMsgText,
+            !previousQuestion,
+          ).catch(() => undefined)
+        : undefined;
     let systemPrompt = LEARN_SYSTEM_PROMPT;
     if (webSearch) systemPrompt += LEARN_WEB_SEARCH_PROMPT;
-    systemPrompt += courseContextPrompt(courses);
+    if (!exams) systemPrompt += courseContextPrompt(courses);
     if (studyCourse) {
       systemPrompt += studyCoursePrompt(studyCourse.name, !!vectorStoreId);
+    }
+
+    if (exams) {
+      systemPrompt += exams.code
+        ? `\nUse the LiU Tentor archive evidence for past exams in ${exams.code}. Keep uploaded material separate from archive evidence. Do not search the web.`
+        : "\nFor requests about past LiU exams, ask for a single course code if needed to search the archive. Do not invent exam records. You can still answer general study questions and use uploaded material.";
     }
 
     const modelLastMsgText =
       lastMsgText.trim() ||
       "Hjälp mig att förstå och arbeta med det bifogade materialet.";
+    if (memory) systemPrompt += memory.prompt;
     const learnTurn = startTurn(turnId, turnOwner(identity));
 
+    const logFields = {
+      user_id: userId,
+      conversation_id: conversationId || null,
+      anonymous_user_id: anonymousUserId,
+      course_code: courseCode || null,
+      exam_id: null,
+      model: modelLogId,
+    };
     return streamChatResponse(c, {
-      responseStream: streamChatModel(provider, {
-        systemPrompt,
-        messages,
-        modelId: resolvedModelId,
-        pdfs: [],
-        userAttachments,
-        lastMsgText: modelLastMsgText,
-        selectionContext,
-        tools: { webSearch, vectorStoreId, signal: learnTurn.signal },
-        effort,
-      }),
+      responseStream: streamExamChat(
+        provider,
+        {
+          systemPrompt,
+          messages,
+          modelId: resolvedModelId,
+          pdfs: [],
+          userAttachments,
+          lastMsgText: modelLastMsgText,
+          selectionContext,
+          tools: { webSearch, vectorStoreId, signal: learnTurn.signal },
+          effort,
+        },
+        { enabled: !!exams?.code, courseCode: exams?.code ?? "", logFields },
+      ),
       identity,
       turn: learnTurn,
+      onSuccess: memory?.save,
       conversationId,
       titleCourseCode: courseCode,
       lastMsgText,
-      logFields: {
-        user_id: userId,
-        conversation_id: conversationId || null,
-        anonymous_user_id: anonymousUserId,
-        course_code: courseCode || null,
-        exam_id: null,
-        model: modelLogId,
-      },
+      logFields,
     });
   },
 );
