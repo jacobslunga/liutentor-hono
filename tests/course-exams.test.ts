@@ -327,3 +327,111 @@ it("limits Learn before cache lookup, keeping newest distinct dated PDFs", async
   expect(context.total).toBe(10);
   expect(courseExamPrompt(context).prompt).toContain("10 of 10 most recent");
 });
+
+it("reviews ten original PDFs in parallel against the current question without cached outlines", async () => {
+  const question =
+    "Kolla på alla tentor, är Land Doig Dakins oftast max eller min?";
+  const logs: Record<string, unknown> = {};
+  let active = 0,
+    peak = 0,
+    cacheUsed = false;
+  const seen: string[] = [];
+  const events = await collect(
+    streamExamChat(
+      "openai",
+      { ...request, lastMsgText: question },
+      {
+        enabled: true,
+        latest: 10,
+        courseCode: "TAOP88",
+        logFields: logs,
+        repository: {
+          list: async () => Array.from({ length: 12 }, (_, i) => exam(i + 1)),
+          cached: async () => {
+            cacheUsed = true;
+            return [];
+          },
+          analyse: async () => {
+            cacheUsed = true;
+            return analysis;
+          },
+        },
+        download: async (exam) => "pdf-" + exam.id,
+        streamModel: async function* (_, input) {
+          if (!input.pdfs.length) {
+            expect(input.systemPrompt).toContain("8 of the 10");
+            expect(input.systemPrompt).toContain("max z = 2x");
+            expect(input.systemPrompt).toContain("5a, p. 3");
+            yield { type: "text", delta: "Done" };
+            return;
+          }
+          expect(input.lastMsgText).toBe(question);
+          expect(input.pdfs).toHaveLength(1);
+          const id = input.pdfs[0].data;
+          seen.push(id);
+          peak = Math.max(peak, ++active);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          active--;
+          yield {
+            type: "text",
+            delta:
+              id === "pdf-5"
+                ? "broken"
+                : JSON.stringify({
+                    readable: id !== "pdf-6",
+                    findings:
+                      id === "pdf-12"
+                        ? [
+                            {
+                              reference: "5a, p. 3",
+                              evidence: "max z = 2x",
+                              finding: "max",
+                            },
+                          ]
+                        : [],
+                  }),
+          };
+        },
+      },
+    ),
+  );
+  expect(cacheUsed).toBe(false);
+  expect(peak).toBe(5);
+  expect(seen).toEqual(Array.from({ length: 10 }, (_, i) => "pdf-" + (12 - i)));
+  expect(logs.course_exam_context).toMatchObject({
+    total: 10,
+    analysed: 8,
+    missing: [6, 5],
+  });
+  expect(events.find((e) => e.type === "sources")?.items).toHaveLength(8);
+});
+
+it("cancels PDF review without starting another batch or generating an answer", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const stream = streamExamChat(
+    "openai",
+    { ...request, tools: { signal: controller.signal } },
+    {
+      enabled: true,
+      latest: 10,
+      courseCode: "TAOP88",
+      logFields: {},
+      repository: {
+        list: async () => Array.from({ length: 10 }, (_, i) => exam(i + 1)),
+        cached: async () => [],
+        analyse: async () => analysis,
+      },
+      download: async () => {
+        calls++;
+        controller.abort();
+        throw controller.signal.reason;
+      },
+      streamModel: async function* () {
+        throw Error("unexpected answer");
+      },
+    },
+  );
+  await expect(collect(stream)).rejects.toThrow();
+  expect(calls).toBe(1);
+});

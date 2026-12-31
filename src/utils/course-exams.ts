@@ -45,6 +45,29 @@ export interface CourseExamContext {
   missing: number[];
 }
 
+export async function selectCourseExams(
+  courseCode: string,
+  repository: Pick<CourseExamRepository, "list">,
+  signal: AbortSignal,
+  latest?: number,
+) {
+  if (!COURSE_CODE_PATTERN.test(courseCode))
+    throw new Error("Invalid course code");
+  signal.throwIfAborted();
+  const exams = await repository.list(courseCode, signal, latest);
+  if (latest)
+    exams.sort((a, b) => (b.exam_date ?? "").localeCompare(a.exam_date ?? ""));
+  // A duplicate PDF must not count as another independent exam.
+  const seen = new Set<string>();
+  return exams
+    .filter((exam) => {
+      if (seen.has(exam.pdf_url)) return false;
+      seen.add(exam.pdf_url);
+      return true;
+    })
+    .slice(0, latest);
+}
+
 /** Every cached exam is included; the cold work is bounded per chat request. */
 export async function loadCourseExamContext(
   courseCode: string,
@@ -54,21 +77,12 @@ export async function loadCourseExamContext(
   maxNewExams = 4,
   latest?: number,
 ): Promise<CourseExamContext> {
-  if (!COURSE_CODE_PATTERN.test(courseCode))
-    throw new Error("Invalid course code");
-  signal.throwIfAborted();
-  const exams = await repository.list(courseCode, signal, latest);
-  if (latest)
-    exams.sort((a, b) => (b.exam_date ?? "").localeCompare(a.exam_date ?? ""));
-  // A duplicate PDF must not count as another independent exam.
-  const seen = new Set<string>();
-  const unique = exams
-    .filter((exam) => {
-      if (seen.has(exam.pdf_url)) return false;
-      seen.add(exam.pdf_url);
-      return true;
-    })
-    .slice(0, latest);
+  const unique = await selectCourseExams(
+    courseCode,
+    repository,
+    signal,
+    latest,
+  );
   const cached = await repository.cached(unique, signal);
   const attempted = new Set(cached.map((item) => item.exam.id));
   const analyses = new Map(

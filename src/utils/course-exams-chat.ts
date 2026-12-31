@@ -1,3 +1,4 @@
+import { reviewExamPdfs } from "./review-exam-pdfs";
 import { supabase } from "~/db/supabase";
 import type { Provider } from "~/api/v1/chat.models";
 import { streamChatModel, type ChatModelRequest } from "./chat.providers";
@@ -214,6 +215,7 @@ export async function* streamExamChat(
   options: {
     enabled: boolean;
     latest?: number;
+    download?: typeof downloadExam;
     courseCode: string;
     logFields: Record<string, unknown>;
     repository?: CourseExamRepository;
@@ -229,18 +231,39 @@ export async function* streamExamChat(
   const sources = new Map<string, ChatSource>();
   yield { type: "status", step: "searching", message: "Hämtar kursens tentor" };
   // Progress is emitted as workers finish, with a heartbeat while PDF models run.
-  let progress = "Läser tidigare analyser";
-  const work = loadCourseExamContext(
-    options.courseCode,
-    options.repository ?? courseExamRepository(provider, request.modelId),
-    signal,
-    (message) => {
-      progress = message;
-    },
-    undefined,
-    options.latest,
-  );
-  let context: Awaited<typeof work>;
+  let progress = options.latest
+    ? "Läser tentorna parallellt"
+    : "Läser tidigare analyser";
+  const update = (message: string) => {
+    progress = message;
+  };
+  const repository =
+    options.repository ?? courseExamRepository(provider, request.modelId);
+  const work = options.latest
+    ? reviewExamPdfs(
+        options.courseCode,
+        options.latest,
+        repository,
+        signal,
+        update,
+        options.download ?? downloadExam,
+        streamModel,
+        provider,
+        request,
+      )
+    : loadCourseExamContext(
+        options.courseCode,
+        repository,
+        signal,
+        update,
+      ).then((context) => ({
+        ...courseExamPrompt(context),
+        total: context.total,
+        analysed: context.analysed.length,
+        missing: context.missing,
+        version: EXAM_ANALYSIS_VERSION,
+      }));
+  let evidence: Awaited<typeof work>;
   try {
     // Keep rejection handled while awaiting the race/heartbeat.
     const result = work.then(
@@ -261,10 +284,10 @@ export async function* streamExamChat(
         continue;
       }
       if ("error" in outcome) throw outcome.error;
-      context = outcome.value;
+      evidence = outcome.value;
       break;
     }
-    const evidence = courseExamPrompt(context);
+
     request = {
       ...request,
       systemPrompt: request.systemPrompt + evidence.prompt,
@@ -276,11 +299,11 @@ export async function* streamExamChat(
       });
     }
     options.logFields.course_exam_context = {
-      total: context.total,
-      analysed: context.analysed.length,
+      total: evidence.total,
+      analysed: evidence.analysed,
       included: evidence.included.map(({ exam }) => exam.id),
-      missing: context.missing,
-      version: EXAM_ANALYSIS_VERSION,
+      missing: evidence.missing,
+      version: evidence.version,
     };
     console.info("Course exam context", {
       courseCode: options.courseCode,
